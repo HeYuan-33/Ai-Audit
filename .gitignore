@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# 工具产物
+crytic-export/
+*.report.json
+reports/
+*.log
+
+# 大数据集（用脚本/文档另行 clone，不进仓库）；swc-registry 保留供 RAG 用
+data/solidifi/
+data/smartbugs-curated/
+data/chroma/
+# 评估输出（曲线图除外，可手动 add 需要展示的 png）
+eval_results/*.json
+
+# 环境变量（API key 绝不能提交）
+.env
+
+# 编辑器
+.vscode/
+.idea/

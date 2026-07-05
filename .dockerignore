@@ -1,0 +1,21 @@
+# 构建上下文里排除大文件 / 敏感文件，加快构建、缩小镜像
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.env
+*.log
+
+# 评估用的大数据集（运行时不需要）——只保留 RAG 用的 swc-registry
+data/solidifi/
+data/smartbugs-curated/
+data/chroma/
+eval_results/
+
+# 各数据集自带的 git 历史
+**/.git/
+.git/
+
+# 编辑器
+.vscode/
+.idea/

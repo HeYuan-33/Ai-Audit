@@ -1,0 +1,24 @@
+# ===== 静态分析核心 =====
+slither-analyzer>=0.10.0    # 静态分析器（含 crytic-compile 编译层）
+solc-select>=1.0.4          # 管理/切换多个 solc 编译器版本
+pydantic>=2.6               # Finding 数据模型（类型安全、序列化）
+rich>=13.7                  # CLI 彩色表格输出
+
+# ===== 深度智能分析 =====
+openai>=1.0                 # OpenAI 兼容客户端（接 DeepSeek）
+chromadb>=0.5              # 向量库做 RAG（自带 MiniLM 嵌入）
+python-dotenv>=1.0        # 读取 .env 里的密钥
+
+# ===== 基准评测 =====
+matplotlib>=3.8            # 画评估对比曲线
+
+# ===== 服务与前端 =====
+fastapi>=0.110            # /audit API
+uvicorn[standard]>=0.29   # ASGI 服务器
+python-multipart>=0.0.9   # 处理文件上传
+slowapi>=0.1.9           # API 限流
+streamlit>=1.33          # 前端
+requests>=2.31           # 前端调用 API
+
+# 可选（默认不装，Windows 原生编译困难）：
+# mythril>=0.24           # 符号执行（建议在 Docker/Linux 里用）
