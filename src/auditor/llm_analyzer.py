@@ -31,6 +31,7 @@ _SYSTEM_PROMPT = """你是一名资深智能合约安全审计员。你的任务
 3. 不要重复“已知工具发现”列表里已经报过的问题；聚焦它们没覆盖的逻辑层面。
 4. 如果你不确定某处是否真有漏洞，**宁可不报**。不要为了凑数编造问题。
 5. 参考提供的 SWC 已知漏洞模式，但只在确实吻合时才引用。
+6. title、reasoning、recommendation 三个字段**必须全部用简体中文**填写，不要用英文。
 
 只输出 JSON，格式：
 {"findings": [
@@ -167,7 +168,8 @@ class LLMAnalyzer:
             end = max(lines) if lines else None
             reasoning = (item.get("reasoning") or "").strip()
             rec = item.get("recommendation")
-            desc = reasoning + (f"\n\n修复建议：{rec}" if rec else "")
+            # description 只放分析推理；修复建议是独立字段，前端/报告单独展示，避免重复
+            desc = reasoning
 
             findings.append(
                 Finding(
