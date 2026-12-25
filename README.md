@@ -11,6 +11,14 @@ AuditAI 是一个面向 Solidity 智能合约的自动化安全审计平台。�
   <img alt="Docker" src="https://img.shields.io/badge/Deploy-Docker-2496ED?logo=docker&logoColor=white">
 </p>
 
+## 界面预览
+
+![AuditAI 界面](docs/screenshot.png)
+
+> 深度分析检出业务逻辑漏洞，并给出中文分析与修复建议：
+
+![审计结果](docs/screenshot-report.png)
+
 ## 功能特性
 
 - **⚡ 秒级审计**：粘贴源码或上传文件，几秒内返回结构化漏洞清单。

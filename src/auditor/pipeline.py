@@ -81,11 +81,11 @@ def _run_llm(
         from .config import load_llm_config
         from .llm_analyzer import LLMAnalyzer
     except ImportError:
-        return [], "LLM 依赖未安装（pip install openai），已跳过 LLM 层。"
+        return [], "深度分析依赖未安装，已跳过深度分析。"
 
     config = load_llm_config()
     if not config.is_ready:
-        return [], "未配置 LLM API key（复制 .env.example 为 .env 填入），已跳过 LLM 层。"
+        return [], "未配置深度分析所需的密钥（复制 .env.example 为 .env 填入），已跳过深度分析。"
 
     # RAG 检索器可选：use_rag=True 且装了 chromadb 且有 SWC 知识库才启用
     retriever = None
@@ -102,7 +102,6 @@ def _run_llm(
         source = Path(contract_path).read_text(encoding="utf-8", errors="replace")
         analyzer = LLMAnalyzer(config=config, retriever=retriever, comprehensive=comprehensive)
         findings = analyzer.analyze(contract_path, source, anchors)
-        rag_note = "（含 RAG）" if retriever else "（无 RAG）"
-        return findings, f"LLM 层已运行{rag_note}，新增 {len(findings)} 条候选。"
+        return findings, f"深度分析已完成，新增 {len(findings)} 项发现。"
     except Exception as exc:
-        return [], f"LLM 层出错，已降级为纯确定性结果：{exc}"
+        return [], f"深度分析出错，已回退到标准检测结果：{exc}"
