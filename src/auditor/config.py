@@ -63,18 +63,16 @@ class LLMConfig:
 
 def load_llm_config() -> LLMConfig:
     _load_dotenv()
-    provider = os.environ.get("LLM_PROVIDER", "deepseek").lower()
+    provider = os.environ.get("LLM_PROVIDER", "deepseek").strip().lower()
+    if provider not in PROVIDER_BASE_URLS and not os.environ.get("LLM_BASE_URL"):
+        raise ValueError("自定义模型服务需要配置 LLM_BASE_URL")
     base_url = os.environ.get("LLM_BASE_URL") or PROVIDER_BASE_URLS.get(
         provider, PROVIDER_BASE_URLS["deepseek"]
     )
     model = os.environ.get("LLM_MODEL") or PROVIDER_DEFAULT_MODEL.get(provider, "deepseek-chat")
-    # 兼容多种常见 key 变量名
-    api_key = (
-        os.environ.get("LLM_API_KEY")
-        or os.environ.get("DEEPSEEK_API_KEY")
-        or os.environ.get("OPENAI_API_KEY")
-        or ""
-    )
+    api_key = (os.environ.get("LLM_API_KEY") or os.environ.get(f"{provider.upper()}_API_KEY") or "").strip()
+    if api_key == "sk-在这里填入你的密钥":
+        api_key = ""
     if provider == "ollama":
         api_key = api_key or "ollama"  # openai 客户端要求非空
     temperature = float(os.environ.get("LLM_TEMPERATURE", "0.1"))

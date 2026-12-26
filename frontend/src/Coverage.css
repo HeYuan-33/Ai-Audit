@@ -1,0 +1,25 @@
+.coverage-stats { display:grid; grid-template-columns:auto repeat(4, minmax(0,1fr)); gap:16px; align-items:center; margin:20px 0; }
+.coverage-stats b { display:block; font-size:22px; margin-top:5px; font-variant-numeric:tabular-nums; }
+.coverage-ring { width:82px; aspect-ratio:1; display:grid; place-items:center; border-radius:50%; background:conic-gradient(var(--blue) var(--value),var(--line) 0); }
+.coverage-ring strong { background:var(--card); display:grid; place-items:center; border-radius:50%; width:calc(100% - 14px); aspect-ratio:1; font-size:15px; }
+.coverage-filters { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; margin:14px 0; }
+.coverage-filters strong { margin-right:6px; }
+.coverage-filters button { background:var(--soft); padding:7px 10px; border-radius:7px; border:1px solid var(--line); text-align:left; overflow-wrap:anywhere; }
+.coverage-filters button:hover,.coverage-filters button[aria-pressed=true] { color:var(--blue); background:var(--tint); border-color:var(--blue); }
+.coverage-files { border-top:1px solid var(--line); padding-top:12px; }
+.coverage-list { max-height:294px; overflow:auto; margin-top:10px; font-size:13px; }
+.coverage-list > div { display:grid; align-items:center; gap:10px; grid-template-columns:minmax(0,1.2fr) 85px auto minmax(0,1fr); padding:12px 8px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.coverage-list > div > span:first-child { font:12px/1.6 var(--mono); color:var(--ink); }
+.coverage-notes { margin-top:13px; font-size:13px; color:var(--muted); }
+.coverage-notes p { margin-top:8px; }
+.environment { margin-top:14px; display:grid; gap:10px; font-size:13px; }
+.environment > div { display:flex; justify-content:space-between; gap:12px; align-items:center; }
+.environment p { padding:12px; border-radius:9px; background:var(--soft); }
+@media(max-width:650px) {
+  .coverage-stats { grid-template-columns:auto 1fr 1fr; }
+  .coverage-ring { grid-row:span 2; }
+  .coverage-stats b { font-size:17px; }
+  .coverage-list > div { grid-template-columns:1fr auto; }
+  .coverage-list > div > span:first-child,.coverage-list > div > span:last-child { grid-column:1/-1; }
+  .coverage-filters strong { width:100%; }
+}

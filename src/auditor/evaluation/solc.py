@@ -3,7 +3,7 @@
 数据集里的合约横跨 0.4 ~ 0.8 多个 Solidity 版本，Slither 必须用匹配的编译器
 才能成功分析。本模块负责：
     1. 从源码检测 pragma；
-    2. 解析出一个具体、可用的 solc 版本（取该大版本的最新补丁版）；
+    2. 解析出一个具体、可用的 solc 版本（优先选预置的兼容版本）；
     3. 用 solc-select 确保它已安装（缺就装，装过则缓存）。
 
 批量评估前会先把用到的版本一次性装好，评估时每个合约按需选版本。
@@ -11,12 +11,16 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
-# 各大版本的最新补丁版（0.8 用我们已装的 0.8.19）
+from solc_select.constants import ARTIFACTS_DIR
+
+# 常用的预置版本
 _LATEST_PATCH = {
     "0.4": "0.4.26",
     "0.5": "0.5.17",
@@ -29,7 +33,8 @@ _DEFAULT = "0.8.19"
 _PRAGMA_RE = re.compile(r"pragma\s+solidity\s+([^;]+);")
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
-_installed_cache: set[str] | None = None
+_verified: dict[str, tuple[int, int]] = {}
+_install_locks: dict[str, threading.Lock] = {}
 
 
 def detect_pragma(source: str) -> str | None:
@@ -38,17 +43,29 @@ def detect_pragma(source: str) -> str | None:
 
 
 def resolve_version(pragma: str | None) -> str:
-    """把 pragma 约束解析成一个具体 solc 版本（该大版本的最新补丁）。"""
+    """处理完整版本号、同系列下限和常见的上下界组合。"""
     if not pragma:
         return _DEFAULT
+    fixed = re.fullmatch(r"=?\s*(0\.[4-8]\.\d{1,3})", pragma.strip())
+    if fixed:
+        return fixed.group(1)
 
-    # 处理形如 >=0.4.22 <0.6.0：上界 <0.6 → 允许的最高大版本是 0.5
-    upper = re.search(r"<\s*0\.(\d+)\.", pragma)
+    upper = re.search(r"<\s*0\.(\d{1,2})\.(\d{1,3})", pragma)
+    minimum = re.match(r"(?:\^|~|>=)\s*(0\.[4-8])\.(\d{1,3})", pragma.strip())
     if upper:
-        max_minor = int(upper.group(1)) - 1
-        key = f"0.{max_minor}"
-        if key in _LATEST_PATCH:
-            return _LATEST_PATCH[key]
+        minor, patch = map(int, upper.groups())
+        series = f"0.{minor if patch else minor - 1}"
+    elif minimum:
+        series = minimum.group(1)
+    else:
+        series = ""
+    if series in _LATEST_PATCH:
+        selected = int(_LATEST_PATCH[series].split(".")[-1])
+        if upper and patch:
+            selected = min(selected, patch - 1)
+        if minimum and minimum.group(1) == series:
+            selected = max(selected, int(minimum.group(2)))
+        return f"{series}.{selected}"
 
     versions = _VERSION_RE.findall(pragma)
     if not versions:
@@ -70,25 +87,38 @@ def _solc_select(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
 
 
-def installed_versions() -> set[str]:
-    global _installed_cache
-    if _installed_cache is not None:
-        return _installed_cache
-    proc = _solc_select("versions")
-    found = set(_VERSION_RE.findall(proc.stdout))
-    _installed_cache = {".".join(v) for v in found}
-    return _installed_cache
+def _compiler_works(version: str, binary: Path) -> bool:
+    """只缓存已成功启动且版本正确的文件。替换或截断后重新检查。"""
+    try:
+        info = binary.stat()
+        if info.st_size == 0:
+            return False
+        signature = (info.st_size, info.st_mtime_ns)
+        if _verified.get(version) == signature:
+            return True
+        exe = Path(sys.executable).with_name("solc.exe" if os.name == "nt" else "solc")
+        proc = subprocess.run(
+            [str(exe) if exe.is_file() else "solc", "--version"],
+            env={**os.environ, "SOLC_VERSION": version},
+            capture_output=True, text=True, errors="replace", timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if proc.returncode or not re.search(r"(?m)^Version:\s*" + re.escape(version) + r"(?:\+|\s|$)", proc.stdout):
+        return False
+    _verified[version] = signature
+    return True
 
 
 def ensure_installed(version: str) -> bool:
-    """确保某 solc 版本已安装。返回是否可用。"""
-    if version in installed_versions():
-        return True
-    proc = _solc_select("install", version)
-    ok = proc.returncode == 0
-    if ok and _installed_cache is not None:
-        _installed_cache.add(version)
-    return ok
+    """solc-select 仅凭目录名判断已安装，不能据此判断编译器可用。"""
+    if not re.fullmatch(r"0\.[4-8]\.\d{1,3}", version):
+        return False
+    binary = ARTIFACTS_DIR / f"solc-{version}" / f"solc-{version}"
+    with _install_locks.setdefault(version, threading.Lock()):
+        if not binary.is_file() and _solc_select("install", version).returncode != 0:
+            return False
+        return _compiler_works(version, binary)
 
 
 def prepare_versions(pragmas: list[str | None]) -> dict[str, int]:

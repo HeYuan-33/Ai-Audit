@@ -15,11 +15,13 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .engine import AuditEngine
-from .finding import Finding
+from .llm_analyzer import LLMAnalyzer, ModelOutput
+from .config import load_llm_config
 from .merge import MergedFinding, merge_findings
 
 
@@ -30,7 +32,37 @@ class AuditReport:
     tools_run: list[str] = field(default_factory=list)
     tools_skipped: list[str] = field(default_factory=list)
     llm_used: bool = False
+    rag_used: bool = False
     notes: list[str] = field(default_factory=list)
+
+
+def _failure_note(error: str, filename: str) -> str:
+    """仅返回已识别的错误类别与安全位置。原始异常可能含路径、堆栈和源码。"""
+    position = re.search(
+        r"--> (?:\./)?" + re.escape(filename) + r":(\d{1,8}):(\d{1,8}):", error
+    )
+    where = f"第 {position[1]} 行，第 {position[2]} 列 · " if position else ""
+    missing = re.findall(r'Source "([^"\r\n]{1,512})" not found', error)
+    if missing:
+        names = [re.split(r"[/\\]", path)[-1] for path in missing]
+        names = list(dict.fromkeys(n for n in names if re.fullmatch(r"[\w.-]{1,100}\.sol", n)))
+        label = "、".join(names[:3])
+        return where + (f"编译器未能读取导入文件 {label}。" if label else "编译器未能读取导入文件。")
+    if "requires different compiler version" in error.lower():
+        return where + "源码声明的版本与当前编译器不兼容。"
+    if "timed out after" in error:
+        return "工具运行超时。"
+    if "Stack too deep" in error:
+        return where + "编译器报告栈深度超限。"
+    if "ParserError" in error or "Error: Expected" in error:
+        return where + "编译器无法解析此处的语法。"
+    if "Undeclared identifier" in error:
+        return where + "使用了未声明的标识符。"
+    if "TypeError:" in error and position:
+        return where + "编译器报告类型错误。"
+    if "InvalidCompilation" in error or position:
+        return where + "编译失败，无法进一步确定原因。"
+    return "工具未返回有效结果，原因尚未确定。"
 
 
 def audit(
@@ -39,55 +71,58 @@ def audit(
     use_llm: bool = False,
     use_rag: bool = True,
     llm_comprehensive: bool = False,
+    slither_only: bool = False,
 ) -> AuditReport:
     # --- 静态分析核心 ---
-    engine = AuditEngine.default(solc_version=solc_version)
+    engine = AuditEngine.default(solc_version=solc_version, slither_only=slither_only)
     scan = engine.scan(contract_path)
-    notes: list[str] = [f"{t}: {e.splitlines()[0]}" for t, e in scan.errors.items()]
+    report = AuditReport(contract_path, scan.findings, scan.tools_run, scan.tools_skipped)
+    for tool, error in scan.errors.items():
+        report.notes.append(f"{tool} 未完成 · {_failure_note(error, Path(contract_path).name)}")
+    if "slither" in scan.tools_skipped:
+        report.notes.append("未找到 Slither，静态分析未完成。")
 
-    # 合并前先把确定性 finding 摊平（merge 返回的是 MergedFinding，含原始明细）
-    all_findings: list[Finding] = [f for m in scan.findings for f in m.findings]
-    llm_used = False
+    if not use_llm or "slither" not in scan.tools_run:
+        return report
 
-    # --- 深度智能分析（可选） ---
-    if use_llm:
-        llm_findings, note = _run_llm(
-            contract_path, scan.findings, use_rag=use_rag, comprehensive=llm_comprehensive
-        )
-        if note:
-            notes.append(note)
-        if llm_findings:
-            all_findings.extend(llm_findings)
-            llm_used = True
-
-    return AuditReport(
-        contract_path=contract_path,
-        findings=merge_findings(all_findings),
-        tools_run=scan.tools_run + (["llm"] if llm_used else []),
-        tools_skipped=scan.tools_skipped,
-        llm_used=llm_used,
-        notes=notes,
-    )
-
-
-def _run_llm(
-    contract_path: str,
-    anchors: list[MergedFinding],
-    use_rag: bool = True,
-    comprehensive: bool = False,
-) -> tuple[list[Finding], str]:
-    """跑 LLM 层；任何缺失/失败都优雅降级为空结果 + 一条说明。"""
     try:
-        from .config import load_llm_config
-        from .llm_analyzer import LLMAnalyzer
-    except ImportError:
-        return [], "深度分析依赖未安装，已跳过深度分析。"
+        output = _run_llm(contract_path, scan.findings, use_rag, llm_comprehensive)
+    except (ValueError, TypeError):
+        report.notes.append("模型配置或返回内容未通过校验，已保留静态结果。")
+        return report
+    except Exception:
+        report.notes.append("模型服务调用失败，已保留静态结果。请检查网络和服务配置。")
+        return report
+    if output is None:
+        report.notes.append("未配置模型服务，本次仅使用静态分析。")
+        return report
 
+    report.llm_used = True
+    report.rag_used = output.rag_used
+    report.tools_run = [*scan.tools_run, "llm"]
+    if use_rag and not output.rag_used:
+        report.notes.append("本次未取得知识库参考条目，模型仅使用源码和静态结果。")
+    originals = [f for group in scan.findings for f in group.findings]
+    reviews = {scan.findings[i].findings[0].fingerprint: review for i, review in output.reviews.items()}
+    report.findings = merge_findings(originals + output.findings)
+    for group in report.findings:
+        group.review = reviews.get(group.findings[0].fingerprint)
+    added = len(report.findings) - len(scan.findings)
+    disputed = sum(r.verdict == "false_positive" for r in reviews.values())
+    report.notes.append(
+        f"已复核 {len(reviews)}/{len(scan.findings)} 条静态警告，合并后新增 {added} 条。"
+        f"疑似误报 {disputed} 条，保留原警告供人工确认。"
+    )
+    if output.rejected:
+        report.notes.append(f"另有 {output.rejected} 条模型输出因格式或证据不符未采纳。")
+    return report
+
+
+def _run_llm(path: str, anchors: list[MergedFinding], use_rag: bool,
+             comprehensive: bool) -> ModelOutput | None:
     config = load_llm_config()
     if not config.is_ready:
-        return [], "未配置深度分析所需的密钥（复制 .env.example 为 .env 填入），已跳过深度分析。"
-
-    # RAG 检索器可选：use_rag=True 且装了 chromadb 且有 SWC 知识库才启用
+        return None
     retriever = None
     if use_rag:
         try:
@@ -95,13 +130,9 @@ def _run_llm(
 
             retriever = SwcRetriever()
             retriever.build_index()
-        except Exception:  # RAG 不可用不影响 LLM 主流程
-            pass
+        except Exception:
+            retriever = None
 
-    try:
-        source = Path(contract_path).read_text(encoding="utf-8", errors="replace")
-        analyzer = LLMAnalyzer(config=config, retriever=retriever, comprehensive=comprehensive)
-        findings = analyzer.analyze(contract_path, source, anchors)
-        return findings, f"深度分析已完成，新增 {len(findings)} 项发现。"
-    except Exception as exc:
-        return [], f"深度分析出错，已回退到标准检测结果：{exc}"
+    source = Path(path).read_text(encoding="utf-8-sig")
+    analyzer = LLMAnalyzer(config=config, retriever=retriever, comprehensive=comprehensive)
+    return analyzer.analyze_with_review(path, source, anchors)

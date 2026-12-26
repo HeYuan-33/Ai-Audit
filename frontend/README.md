@@ -1,16 +1,49 @@
-# React + Vite
+# AuditAI 审计工作台
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+在 `frontend` 目录下运行以下命令启动开发服务器。
 
-Currently, two official plugins are available:
+```powershell
+npm.cmd ci
+npm.cmd run dev
+```
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+打开终端显示的本地地址。前端默认请求 `http://localhost:8000`，可通过 `frontend/.env.local` 中的 `VITE_API_URL` 指向其他后端，修改后重新启动 Vite。请勿把模型密钥放入前端环境变量。
 
-## React Compiler
+## 演示路径
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+默认进入「数据概览」。统计按当前账户的报告条目计算，包含本次会话，排除教学示例。可在「系统设置」调整主题、启动页面和默认审计选项，偏好保存在当前浏览器。
 
-## Expanding the Oxlint configuration
+1. 在「合约审计」选择「查看示例报告」，无需钱包。按风险等级、警告类型和关键词筛选，点击警告展开详情。
+2. 在「漏洞中心」按项目、风险和类型筛选，进入「复核中心」处理待复核条目。将问题标为已确认后，可在「修复跟踪」更新为修复中、待验证或已修复。展开条目可在「处理记录」添加备注。模型疑似误报可独立筛选。
+3. 在「报告对比」点击任一警告查看详情。两次均有的警告可切换基准报告和对比报告。对比按类别与文件位置匹配，行号变化也会产生差异。
+4. 在报告详情页导出 Markdown 或 JSON，或在历史列表下载 Markdown。两种格式都只收录当前人工标为「已确认」的漏洞，重新编号并统计风险等级。页面筛选不会改变导出范围。没有已确认漏洞时，导出按钮不可用。
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+报告详情、复核中心、报告对比和最终导出共用中文标题、总结、详细描述、影响与修复建议。常见工具规则使用本地中文说明，页面可展开「查看工具原文」。规则说明描述一般条件和可能后果，实际影响以原始证据和人工复核为准。旧报告无需重新审计。
+
+## 实际使用
+
+「项目管理」默认按合约文件名归组。点击「设置归属」可以给一份报告指定项目和版本。使用同名项目可以归并多份报告。清空项目名称可恢复默认归组。已保存报告的项目、版本、复核状态和处理备注随账户历史一起恢复，旧记录不补造过去的修改时间。报告中的备注不会写入最终导出文件。
+
+「实验评估」内置项目 `eval_results/metrics.json` 的历史快照，可临时导入新的同格式 JSON 汇总。页面根据各组计数重新计算指标，不上传文件。请核实样本范围，避免把不同样本组之间的数值差当作性能提升。
+
+点击「连接钱包」，从列表选择钱包，授权账户后核对 AuditAI 登录消息，点击「打开钱包签名」。如果没有弹窗，打开浏览器工具栏里的钱包扩展，检查解锁状态及待处理请求。页面停止等待不会撤销扩展中的请求。若遇到旧请求，先在钱包中取消，再重新连接。
+
+签名登录后可粘贴源码或上传 `.sol`、`.zip` 文件。选择 AI 深度审计会将源码发给后端配置的模型服务。实际分析范围以报告中的文件覆盖情况为准。
+
+默认开启「自动保存到账户」。服务端将已生成的报告、证据片段和复核状态保存到 SQLite。退出后用同一钱包登录同一后端，即可在「审计历史」中查看。关闭开关后生成的报告只在当前会话中保留，可在详情中手动保存。示例和未生成报告的失败任务不会自动写入数据库。
+
+旧版浏览器记录显示「仅此浏览器」。在原浏览器、原站点地址用原钱包登录，在「审计历史」列表或报告详情页点击「保存到账户」即可迁移。数据库确认写入后才移除本地副本。未保存且已随页面关闭而丢失的记录无法恢复。
+
+「审计历史」的账户计数只统计已写入数据库的报告。点击「刷新记录」可以获取其他设备新增的报告、复核状态和删除结果。服务暂时不可用时，页面会保留已加载的记录并提供重试入口。
+
+在「审计历史」删除已存到账户的报告时，其他设备下次登录也不会再看到该记录。数据库文件包含报告原文和证据片段，请限制文件访问权限并妥善保管备份。
+
+## 环境与报告完整性
+
+「审计配置」旁的「环境状态」显示服务端工具是否可见，以及临时目录和用户目录所在盘的空间状态。低于 256 MB 时会提示空间紧张。工具可见不代表某个编译器版本已经准备成功。
+
+文件完成率按已完成静态分析的文件数除以本次提交的 Solidity 文件数计算，不能用来衡量代码行覆盖率或漏洞检出率。报告默认展示未完成文件，点击原因或目标编译器可分别筛选，选择「查看全部」恢复列表。导出 CSV 会包含全部未完成文件，忽略当前筛选条件。
+
+全部文件失败时，页面会在输入区上方展示诊断清单，不会将其记为零警告报告。历史报告保留原始导出内容，页面会尽可能从旧版说明提取失败原因。
+
+在 `frontend` 目录运行 `node --test` 验证统计、导出、警告分类、报告对比和历史同步。生产构建运行 `npm.cmd run build`，输出目录为 `dist`。

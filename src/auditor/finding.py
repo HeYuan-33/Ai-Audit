@@ -80,6 +80,8 @@ class Finding(BaseModel):
     source_tool: str  # "slither" | "mythril" | "llm"
 
     # 可选的富信息
+    summary: str | None = None
+    impact: str | None = None
     swc_id: str | None = None  # 对应 SWC Registry 条目，如 "SWC-107"
     check_id: str | None = None  # 工具自己的规则 id，如 slither 的 "reentrancy-eth"
     recommendation: str | None = None

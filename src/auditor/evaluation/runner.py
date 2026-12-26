@@ -8,7 +8,7 @@
 
 配置示例：
     - slither        ：纯确定性（全量便宜）
-    - slither+llm+rag：加 LLM 加 RAG（子集，演示多检出 + 低误报）
+    - slither+llm+rag：加 LLM 加 RAG（子集，与静态结果配对比较）
     - slither+llm     ：加 LLM 但关 RAG（子集，对照 RAG 的作用）
 
 用法：
@@ -20,12 +20,14 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from ..config import load_llm_config
 from ..dataset import LabeledContract, load_all
 from ..pipeline import audit
-from .matcher import Counts, dataset_categories, evaluate_contract
+from .matcher import Counts, LINE_TOLERANCE, evaluate_contract
 from .solc import prepare_versions, resolve_for_file
 
 RESULTS_DIR = Path(__file__).resolve().parents[3] / "eval_results"
@@ -43,62 +45,49 @@ class ConfigResult:
     precision: float
     f1: float
     fp_per_contract: float
+    fdr: float | None
     seconds: float
 
 
-def _run_config(
-    name: str,
-    contracts: list[LabeledContract],
-    relevant: set[str],
-    use_llm: bool,
-    use_rag: bool,
-    comprehensive: bool = True,
-    verbose: bool = True,
-) -> ConfigResult:
+def _summarize(name: str, rows: list[dict], paired: set[str]) -> ConfigResult:
     total = Counts()
-    analyzed = 0
-    failed = 0
-    t0 = time.time()
-
-    for i, c in enumerate(contracts, 1):
-        path = c.abs_path
-        if not path.exists():
-            failed += 1
-            continue
-        solc_v = resolve_for_file(path)
-        try:
-            report = audit(
-                str(path), solc_version=solc_v, use_llm=use_llm,
-                use_rag=use_rag, llm_comprehensive=comprehensive,
-            )
-        except Exception:
-            failed += 1
-            continue
-        # Slither 没跑成（编译失败等）→ 该合约不计入指标，避免污染
-        if "slither" not in report.tools_run:
-            failed += 1
-            continue
-
-        counts = evaluate_contract(report.findings, c, relevant)
-        total += counts
-        analyzed += 1
-        if verbose and i % 10 == 0:
-            print(f"    [{name}] {i}/{len(contracts)}  累计 TP={total.tp} FP={total.fp} FN={total.fn}")
-
-    secs = time.time() - t0
+    seconds = 0.0
+    for row in rows:
+        if row["path"] in paired:
+            total += Counts(**row["counts"])
+            seconds += row["seconds"]
+    n = len(paired)
     return ConfigResult(
-        name=name,
-        analyzed=analyzed,
-        failed=failed,
-        tp=total.tp,
-        fp=total.fp,
-        fn=total.fn,
-        recall=round(total.recall, 4),
-        precision=round(total.precision, 4),
-        f1=round(total.f1, 4),
-        fp_per_contract=round(total.fp / analyzed, 4) if analyzed else 0.0,
-        seconds=round(secs, 1),
+        name=name, analyzed=n, failed=sum("counts" not in row for row in rows),
+        tp=total.tp, fp=total.fp, fn=total.fn, recall=round(total.recall, 4),
+        precision=round(total.precision, 4), f1=round(total.f1, 4),
+        fp_per_contract=round(total.fp / n, 4),
+        fdr=round(total.fp / (total.tp + total.fp), 4) if total.tp + total.fp else None,
+        seconds=round(seconds, 1),
     )
+
+
+def _measure(contract: LabeledContract, llm: bool, rag: bool) -> dict:
+    row = {"path": contract.path}
+    start = time.monotonic()
+    try:
+        version = resolve_for_file(contract.abs_path)
+        row["solc"] = version
+        report = audit(str(contract.abs_path), solc_version=version, use_llm=llm,
+                       use_rag=rag, slither_only=True)
+        row.update(tools=report.tools_run, rag_used=report.rag_used)
+        if "slither" not in report.tools_run:
+            row["excluded"] = "static_failed"
+        elif llm and not report.llm_used:
+            row["excluded"] = "llm_unavailable"
+        elif rag and not report.rag_used:
+            row["excluded"] = "rag_unavailable"
+        else:
+            row["counts"] = asdict(evaluate_contract(report.findings, contract))
+    except Exception as exc:
+        row["excluded"] = type(exc).__name__
+    row["seconds"] = round(time.monotonic() - start, 3)
+    return row
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -111,39 +100,40 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=42)
     args = p.parse_args(argv)
 
-    all_contracts = load_all()
-    if args.dataset != "all":
-        all_contracts = [c for c in all_contracts if c.dataset == args.dataset]
-    relevant = dataset_categories(all_contracts)
-    print(f"数据集共 {len(all_contracts)} 合约，覆盖类别：{sorted(relevant)}\n")
-
-    # 取子集（确定性用 limit，LLM 用更小的 llm-limit）
-    import random
-
-    random.seed(args.seed)
-    det_subset = random.sample(all_contracts, min(args.limit, len(all_contracts)))
-    llm_subset = det_subset[: args.llm_limit]
-
-    print("预装所需 solc 版本 …")
-    need = prepare_versions([resolve_for_file(c.abs_path) for c in det_subset if c.abs_path.exists()])
-    print(f"  需要：{need}\n")
-
-    results: list[ConfigResult] = []
-
-    print(f"配置 A：纯 Slither（{len(det_subset)} 合约）")
-    results.append(_run_config("slither", det_subset, relevant, use_llm=False, use_rag=False))
-
+    if args.limit <= 0 or (not args.no_llm and args.llm_limit <= 0):
+        p.error("样本数必须大于零。")
+    contracts = [c for c in load_all() if (args.dataset == "all" or c.dataset == args.dataset)
+                 and any(v.lines for v in c.vulns)]
+    if not contracts:
+        p.error("没有找到带行号的标注样本，请检查所选数据集。")
+    model = None
     if not args.no_llm:
-        print(f"\n配置 B：Slither + LLM + RAG（{len(llm_subset)} 合约子集）")
-        results.append(_run_config("slither+llm+rag", llm_subset, relevant, use_llm=True, use_rag=True))
-
-        print(f"\n配置 C：Slither + LLM（关 RAG，同 {len(llm_subset)} 合约）")
-        results.append(_run_config("slither+llm", llm_subset, relevant, use_llm=True, use_rag=False))
-
-        # A 在同一 LLM 子集上的对照（公平对比 A/B/C 必须同一批合约）
-        print(f"\n配置 A'：纯 Slither（同 {len(llm_subset)} 合约子集，用于与 B/C 对比）")
-        results.append(_run_config("slither(subset)", llm_subset, relevant, use_llm=False, use_rag=False))
-
+        config = load_llm_config()
+        if not config.is_ready:
+            p.error("增强组需要配置模型服务。仅评估静态模式时使用 --no-llm。")
+        model = {"provider": config.provider, "name": config.model, "temperature": config.temperature}
+    sample = random.Random(args.seed).sample(contracts, min(len(contracts), args.limit))
+    subset = sample[:args.llm_limit]
+    prepare_versions([resolve_for_file(c.abs_path) for c in sample if c.abs_path.exists()])
+    static = [_measure(c, False, False) for c in sample]
+    groups = {"slither": static}
+    if not args.no_llm:
+        groups = {
+            "slither(subset)": static[:len(subset)],
+            "slither+llm+rag": [_measure(c, True, True) for c in subset],
+            "slither+llm": [_measure(c, True, False) for c in subset],
+        }
+    successes = [{r["path"] for r in rows if "counts" in r} for rows in groups.values()]
+    paired = set.intersection(*successes)
+    RESULTS_DIR.mkdir(exist_ok=True)
+    details = {"dataset": args.dataset, "seed": args.seed, "model": model,
+               "line_tolerance": LINE_TOLERANCE, "paired": sorted(paired), "groups": groups,
+               "extra_static": [] if args.no_llm else static[len(subset):]}
+    if not paired:
+        (RESULTS_DIR / "failed_run.json").write_text(json.dumps(details, ensure_ascii=False, indent=2), encoding="utf-8")
+        p.error("没有共同成功的样本，原因见 failed_run.json，未覆盖上次指标。")
+    (RESULTS_DIR / "samples.json").write_text(json.dumps(details, ensure_ascii=False, indent=2), encoding="utf-8")
+    results = [_summarize(name, rows, paired) for name, rows in groups.items()]
     _report(results)
     return 0
 
@@ -152,13 +142,13 @@ def _report(results: list[ConfigResult]) -> None:
     print("\n" + "=" * 78)
     print("评估结果")
     print("=" * 78)
-    header = f"{'配置':<20}{'合约':>6}{'查全率':>10}{'精确率':>10}{'F1':>8}{'误报/合约':>12}{'耗时s':>8}"
+    header = f"{'配置':<20}{'合约':>6}{'查全率':>10}{'精确率':>10}{'F1':>8}{'FDR':>10}{'误报/合约':>12}{'耗时s':>8}"
     print(header)
     print("-" * 78)
     for r in results:
         print(
             f"{r.name:<20}{r.analyzed:>6}{r.recall:>10.3f}{r.precision:>10.3f}"
-            f"{r.f1:>8.3f}{r.fp_per_contract:>12.3f}{r.seconds:>8.1f}"
+            f"{r.f1:>8.3f}{str(r.fdr):>10}{r.fp_per_contract:>12.3f}{r.seconds:>8.1f}"
         )
 
     RESULTS_DIR.mkdir(exist_ok=True)

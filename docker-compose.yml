@@ -6,10 +6,16 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - LLM_PROVIDER=deepseek
+      - LLM_PROVIDER=${LLM_PROVIDER:-deepseek}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
-      - LLM_MODEL=deepseek-chat
-      - LLM_TEMPERATURE=0.1
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_TEMPERATURE=${LLM_TEMPERATURE:-0.1}
+      - AUDITAI_AUTH_SECRET=${AUDITAI_AUTH_SECRET:-}
+    volumes:
+      - accounts:/app/data/accounts
     restart: unless-stopped
 
   # React 前端（生产展示用）：构建为静态文件，nginx 托管
@@ -32,3 +38,6 @@ services:
   #   ports: ["8501:8501"]
   #   environment: [AUDITOR_API_URL=http://api:8000]
   #   depends_on: [api]
+
+volumes:
+  accounts:

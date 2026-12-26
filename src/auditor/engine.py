@@ -56,11 +56,13 @@ class AuditEngine:
         )
 
     @classmethod
-    def default(cls, solc_version: str | None = None) -> "AuditEngine":
+    def default(cls, solc_version: str | None = None, *, slither_only: bool = False) -> "AuditEngine":
         """默认引擎：Slither + Mythril。Mythril 未装时会自动跳过。"""
         from .tools.slither_runner import SlitherRunner
 
         runners: list[ToolRunner] = [SlitherRunner(solc_version=solc_version)]
+        if slither_only:
+            return cls(runners)
         try:
             from .tools.mythril_runner import MythrilRunner
 

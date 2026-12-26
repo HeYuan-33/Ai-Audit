@@ -1,0 +1,54 @@
+[
+  {
+    "name": "slither",
+    "analyzed": 54,
+    "failed": 6,
+    "tp": 48,
+    "fp": 5,
+    "fn": 19,
+    "recall": 0.7164,
+    "precision": 0.9057,
+    "f1": 0.8,
+    "fp_per_contract": 0.0926,
+    "seconds": 61.0
+  },
+  {
+    "name": "slither+llm+rag",
+    "analyzed": 19,
+    "failed": 3,
+    "tp": 21,
+    "fp": 16,
+    "fn": 1,
+    "recall": 0.9545,
+    "precision": 0.5676,
+    "f1": 0.7119,
+    "fp_per_contract": 0.8421,
+    "seconds": 242.2
+  },
+  {
+    "name": "slither+llm",
+    "analyzed": 19,
+    "failed": 3,
+    "tp": 20,
+    "fp": 14,
+    "fn": 2,
+    "recall": 0.9091,
+    "precision": 0.5882,
+    "f1": 0.7143,
+    "fp_per_contract": 0.7368,
+    "seconds": 247.8
+  },
+  {
+    "name": "slither(subset)",
+    "analyzed": 19,
+    "failed": 3,
+    "tp": 14,
+    "fp": 1,
+    "fn": 8,
+    "recall": 0.6364,
+    "precision": 0.9333,
+    "f1": 0.7568,
+    "fp_per_contract": 0.0526,
+    "seconds": 21.9
+  }
+]

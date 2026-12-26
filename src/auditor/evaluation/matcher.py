@@ -9,8 +9,7 @@
     - 命中不了任何 GT 的候选 finding → 误报 FP。
     - 查全率 Recall = TP/(TP+FN)，精确率 Precision = TP/(TP+FP)。
 
-注意：类别对齐（尤其 access-control 这类）本身有主观性，绝对数值有一定误差；
-但**各配置用同一套规则比较**，相对提升（+LLM 多检出、+RAG 降误报）是可靠的。
+一条候选最多对应一处标注。未标注类别不计入统计，结果不能代表全部类别。
 """
 
 from __future__ import annotations
@@ -76,10 +75,6 @@ class Counts:
         p, r = self.precision, self.recall
         return 2 * p * r / (p + r) if (p + r) else 0.0
 
-    @property
-    def fp_rate_per_contract(self) -> float:
-        return float(self.fp)  # 聚合时再除以合约数
-
 
 def _lines_of(f: MergedFinding) -> tuple[int, int] | None:
     ref = f.location_ref  # 形如 "path:12-18" 或 "path:12"
@@ -105,14 +100,9 @@ def evaluate_contract(
     contract: LabeledContract,
     relevant_categories: set[str] | None = None,
 ) -> Counts:
-    """比对单个合约的 findings 与标准答案。
-
-    评估范围限定在**该合约自身被标注的漏洞类别**内（per-contract scoping）——
-    这是 SmartBugs/SolidiFI 的标准做法：只评估“工具对已知存在的漏洞类型定位得准不准、
-    是否在该类型上过度报告”，不拿工具在未标注类别上的发现去当误报（那些可能是真问题
-    只是数据集没标）。relevant_categories 参数保留兼容，默认按合约自身类别。
-    """
-    contract_cats = {canon(v.category) for v in contract.vulns}
+    """只评估本合约有行号标注的类别，避免将未标注类别直接视为误报。"""
+    gts = [(canon(v.category), v.lines) for v in contract.vulns if v.lines]
+    contract_cats = {category for category, _ in gts}
     # 候选 findings：属于“该合约标注的漏洞类别” + 非噪声 + 非纯提示/优化
     candidates: list[tuple[str, tuple[int, int] | None]] = []
     for f in findings:
@@ -125,24 +115,29 @@ def evaluate_contract(
             continue
         candidates.append((cat, _lines_of(f)))
 
-    gts = [(canon(v.category), v.lines) for v in contract.vulns]
+    # 二分图最大匹配，避免重叠警告因遍历顺序不同而得到不同分数。
+    edges = [
+        [i for i, (cat, span) in enumerate(candidates)
+         if cat == category and span and 1 <= span[0] <= span[1]
+         and _overlaps(span, lines, LINE_TOLERANCE)]
+        for category, lines in gts
+    ]
+    owners: dict[int, int] = {}
 
-    matched_candidates: set[int] = set()
-    tp = 0
-    for gt_cat, gt_lines in gts:
-        hit = False
-        for i, (c_cat, c_lines) in enumerate(candidates):
-            if c_cat != gt_cat:
+    def assign(gt: int, seen: set[int]) -> bool:
+        for i in edges[gt]:
+            if i in seen:
                 continue
-            if c_lines is None or _overlaps(c_lines, gt_lines, LINE_TOLERANCE):
-                hit = True
-                matched_candidates.add(i)
-                break
-        if hit:
-            tp += 1
-    fn = len(gts) - tp
-    fp = len(candidates) - len(matched_candidates)
-    return Counts(tp=tp, fp=fp, fn=fn)
+            seen.add(i)
+            if i not in owners or assign(owners[i], seen):
+                owners[i] = gt
+                return True
+        return False
+
+    for gt in range(len(gts)):
+        assign(gt, set())
+    tp = len(owners)
+    return Counts(tp=tp, fp=len(candidates) - tp, fn=len(gts) - tp)
 
 
 def dataset_categories(contracts: list[LabeledContract]) -> set[str]:

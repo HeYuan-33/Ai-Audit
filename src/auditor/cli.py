@@ -81,8 +81,11 @@ def cmd_scan(args: argparse.Namespace) -> int:
     for note in result.notes:
         console.print(f"[dim]· {note}[/]")
 
-    if not result.findings:
-        console.print("\n[green]未发现漏洞（或工具均不可用）。[/]")
+    complete = "slither" in result.tools_run
+    if not complete:
+        console.print("[red]静态分析未完成，无法给出完整结论。[/]")
+    elif not result.findings:
+        console.print("\n[green]本次分析范围内没有警告。[/]")
     else:
         console.print(f"\n共发现 [bold]{len(result.findings)}[/] 条：")
         console.print(_render_table(result.findings))
@@ -94,6 +97,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
             "tools_run": result.tools_run,
             "tools_skipped": result.tools_skipped,
             "llm_used": result.llm_used,
+            "rag_used": result.rag_used,
+            "status": "completed" if complete else "failed",
             "notes": result.notes,
             "findings": [json.loads(f.model_dump_json()) for f in result.findings],
         }
@@ -104,11 +109,12 @@ def cmd_scan(args: argparse.Namespace) -> int:
     if args.report:
         from .report import render_markdown
 
-        md = render_markdown(str(contract), result.findings, result.tools_run)
+        md = render_markdown(str(contract), result.findings, result.tools_run,
+                             notes=result.notes, status="completed" if complete else "failed")
         Path(args.report).write_text(md, encoding="utf-8")
         console.print(f"[dim]已写出报告：{args.report}[/]")
 
-    return 0
+    return 0 if complete else 1
 
 
 def build_parser() -> argparse.ArgumentParser:

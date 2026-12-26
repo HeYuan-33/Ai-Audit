@@ -1,8 +1,10 @@
 # 🛡️ AuditAI · 智能合约安全审计平台
 
-> 上传合约，秒级检出安全漏洞，生成专业审计报告。
+> 基于 LLM 增强静态检测的智能合约漏洞挖掘系统设计与实现。
 
-AuditAI 是一个面向 Solidity 智能合约的自动化安全审计平台。它把**静态分析**与**深度智能分析**结合起来：既能稳定、可复现地检出常见漏洞，又能识别需要理解业务意图的深层逻辑缺陷，并输出分级、可导出的专业审计报告。
+AuditAI 面向 Solidity 合约的防御性代码审查。系统以 Slither 为基础，可选用模型和本地 SWC 知识库提供复核意见。页面展示工具执行状态、警告来源和证据，支持导出 Markdown 报告。
+
+[任务书对应关系、验收用例与实验记录](docs/毕业设计验收与实验.md)
 
 <p>
   <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
@@ -21,12 +23,13 @@ AuditAI 是一个面向 Solidity 智能合约的自动化安全审计平台。�
 
 ## 功能特性
 
-- **⚡ 秒级审计**：粘贴源码或上传文件，几秒内返回结构化漏洞清单。
+- **合约输入** 支持粘贴源码或上传 UTF-8 文件。
 - **🧠 双引擎检测**：静态分析引擎负责稳定、可复现的规则检测；深度智能分析补充业务逻辑、资金安全等需要“理解意图”的漏洞。
 - **🎯 精准可信**：深度分析强制引用具体代码行并给出推理理由，结合已知漏洞模式检索，抑制“凭空编造”。
 - **📦 批量审计**：支持上传 `.zip`，一次审计整个项目下的所有合约。
-- **📄 专业报告**：按严重度分级的漏洞列表、修复建议、参考资料，可一键导出 Markdown。
+- **📄 最终报告** 在工作台导出 Markdown 或 JSON，只收录人工标为「已确认」的漏洞。历史记录保留全部警告和复核状态。
 - **🔌 开放 API**：提供 REST `/audit` 接口，方便接入 CI / 自有系统。
+- **👛 钱包登录**：使用 EVM 钱包签名完成注册/登录，不收集或保存私钥；审计接口需要有效登录令牌。
 - **🌐 开箱即部署**：内置 Dockerfile 与 compose，可一键部署到 Railway / Fly.io 等平台。
 
 ## 覆盖的漏洞类别
@@ -62,21 +65,19 @@ AuditAI 是一个面向 Solidity 智能合约的自动化安全审计平台。�
              专业审计报告 · REST API · Web 前端
 ```
 
-深度智能分析默认作为**补充层**：它能显著提升漏洞覆盖，但结论以低置信度标注、建议人工复核，而非直接采信——把稳定的部分交给规则引擎，把“理解意图”的部分交给智能分析。
+模型需要逐条给出引用行号和原文。校验会忽略行首尾空白，保留行内差异。模型新增发现默认低置信度。复核意见包括支持原警告、疑似误报和证据不足。疑似误报可以单独筛选，报告始终保留原始警告。引用匹配只说明源码存在，结论仍需人工确认。
 
-## 检测效果（基准测试）
+## 实验数据说明
 
-在公开标注数据集 [SmartBugs-curated](https://github.com/smartbugs/smartbugs-curated) 上评测：按每个合约的 pragma 自动切换编译器版本，运行审计后与标注答案逐条比对（类别匹配 + 行号容差 ±3），计算查全率 / 精确率 / F1。
+仓库历史记录中有 54 份静态分析成功样本和 19 份增强分析成功样本。全量静态结果不适合直接对比增强组。下表摘录旧版 `eval_results/metrics.json` 的子集汇总，旧记录没有逐份样本清单，无法核实是否完全配对。数据仅作历史记录，不能作为本次改动后的实测结果。
 
-| 模式 | 查全率 | 精确率 | F1 |
-|------|:---:|:---:|:---:|
-| 标准（静态分析） | 0.72 | **0.91** | 0.80 |
-| 深度（静态 + 智能分析） | **0.96** | 0.57 | 0.71 |
+| 历史分组 | 合约数 | TP | FP | FN | 检出率 | 精确率 | F1 | 误报占比 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 静态子集 | 19 | 14 | 1 | 8 | 63.64% | 93.33% | 0.7568 | 6.67% |
+| 静态 + 模型 | 19 | 20 | 14 | 2 | 90.91% | 58.82% | 0.7143 | 41.18% |
+| 静态 + 模型 + 知识库 | 19 | 21 | 16 | 1 | 95.45% | 56.76% | 0.7119 | 43.24% |
 
-- **标准模式精确率高**：报出来的基本是真漏洞，适合快速筛查。
-- **深度模式覆盖更全**：查全率大幅提升，能抓到规则引擎漏掉的漏洞，代价是引入更多待复核项——因此深度分析结果按低置信度呈现、建议人工确认。
-
-> 复现：`python -m auditor.evaluation.runner --dataset smartbugs --limit 60 --llm-limit 22`，再 `python -m auditor.evaluation.plot` 生成对比图（输出到 `eval_results/`）。
+旧记录中，增强组检出率较高，同时误报占比上升。新版评测按共同成功的文件路径取交集，采用一对一匹配，记录降级与失败。合约级误报率需要已确认的负样本，详见[实验方法](docs/毕业设计验收与实验.md)。
 
 ## 快速开始
 
@@ -104,9 +105,9 @@ $env:PYTHONPATH = "src"
 uvicorn auditor.api:app --port 8000
 
 # 终端 2：前端（浏览器打开 http://localhost:5173）
-cd frontend
-npm install
-npm run dev
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
 ```
 
 ### 命令行方式
@@ -120,16 +121,35 @@ python -m auditor.cli scan examples\RewardVault.sol --llm --report report.md
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/health` | 健康检查 |
+| `GET` | `/health` | 返回服务版本、静态工具可用性和模型配置状态 |
+| `POST` | `/auth/nonce` | 申请一次性签名消息 |
+| `POST` | `/auth/verify` | 验签并注册或登录，返回令牌、首次注册标记和注册时间 |
+| `GET` | `/auth/me` | 校验令牌并返回钱包地址 |
 | `POST` | `/audit` | 审计合约，返回漏洞列表 + Markdown 报告 |
+| `GET` | `/history` | 按登录账户分页读取报告，使用返回的 next 作为下一页的 before |
+| `POST` | `/history` | 手动保存当前报告或迁移浏览器旧记录，相同 ID 重试不会覆盖复核状态 |
+| `PATCH` | `/history/{id}` | 按警告序号 index 修改人工复核状态 state，可提交 note 记录处理备注 |
+| `PATCH` | `/history/{id}/project` | 更新报告的项目名 project 和版本标记 version，空字符串恢复默认值 |
+| `DELETE` | `/history/{id}` | 删除当前钱包的指定报告及复核记录 |
 
-`/audit` 接受 `.sol` 文件、`.zip` 压缩包或源码文本，表单字段 `use_llm=true` 开启深度分析：
+钱包登录流程为 `POST /auth/nonce` 获取一次性挑战、钱包签名后 `POST /auth/verify` 换取 Bearer 令牌；`GET /auth/me` 校验当前令牌。钱包地址即用户标识，首次登录自动注册。令牌有效期为 8 小时，挑战有效期为 5 分钟且只能使用一次。
+
+`/audit` 接受 `.sol` 文件、`.zip` 压缩包或源码文本，要求在 `Authorization: Bearer <token>` 请求头传入登录令牌；表单字段 `use_llm=true` 开启深度分析：
 
 ```bash
 curl -X POST http://localhost:8000/audit \
+  -H "Authorization: Bearer <access_token>" \
   -F "file=@examples/RewardVault.sol" \
   -F "use_llm=true"
 ```
+
+账户使用 SQLite 保存地址、注册时间与最近登录时间，存储目录为 `data/accounts/`，Compose 使用命名卷。签名、私钥和合约内容不进入账户表。未设置 `AUDITAI_AUTH_SECRET` 时，重启后需重新登录。
+
+前端默认向 `/audit` 提交 `save_history=true`，直接调用接口省略该字段时不自动保存。账户历史位于 `data/accounts/wallets.sqlite3` 的 `audit_history` 表中，按登录令牌对应的钱包地址分开读取。完整和部分完成的报告都可保存。历史包含 Markdown、警告、证据片段、文件状态和人工复核标记，不另存上传的源码或 ZIP。数据库未加密，请限制文件访问权限。关闭页面、退出登录和重启服务不会清空该表。
+
+单个源码限 1 MB，ZIP 上传限 21 MB，最多包含 25 个 .sol，解压后源码合计限 20 MB。提交 `file` 与 `source` 时二选一。响应的 `status` 为 `completed` 或 `partial`，`files` 给出逐文件状态，`llm_used` 和 `rag_used` 表示至少有一个文件实际使用了相应能力。无文件完成时返回错误。
+
+部署多进程服务前，请设置随机的 `AUDITAI_AUTH_SECRET`，并将 nonce 存储迁移至共享 Redis；当前挑战存储为进程内存，适用于本地演示和单进程部署。
 
 内置生产级细节：请求限流、结构化日志、异常兜底（不泄漏堆栈）、上传大小上限、压缩包安全解压（防路径穿越与 zip 炸弹）。
 
@@ -155,7 +175,9 @@ src/auditor/
   rag.py / knowledge.py   # 漏洞模式知识库与检索
   llm_analyzer.py     # 深度智能分析（行号校验等防误报机制）
   report.py           # Markdown 报告生成
-  api.py              # FastAPI 服务（/audit、/health）
+  api.py              # FastAPI 服务和钱包鉴权
+  accounts.py         # SQLite 钱包注册记录
+  uploads.py          # 文件筛选和受限解压
   cli.py              # 命令行入口
   dataset.py          # 标注数据集加载
   tools/              # 分析工具运行器

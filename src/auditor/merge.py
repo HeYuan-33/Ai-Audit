@@ -15,9 +15,45 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from .finding import Confidence, Finding, Severity
+
+_RULE_NOTES = {
+    "solc-version": (
+        "源码声明的编译器版本范围需要与实际构建版本核对。",
+        "不同构建环境可能产生不同的字节码。是否受已知问题影响取决于实际版本和编译选项。",
+    ),
+    "constable-states": (
+        "该状态变量在初始化后未被修改，可以考虑声明为常量。",
+        "保留普通状态变量可能增加部署或读取成本。该提示本身不代表资金受损。",
+    ),
+    "naming-convention": (
+        "标识符与项目采用的命名规范可能不一致。",
+        "不一致的命名可能增加代码阅读和维护成本。",
+    ),
+}
+
+_REMEDIATION = {
+    "solc-version": "核对目标编译器的已知问题，选择兼容版本并在构建配置中固定版本。",
+    "constable-states": "若变量初始化后无需修改，可声明为 constant 并重新编译。",
+    "naming-convention": "统一命名规范，修改公开接口前检查调用方兼容性。",
+    "reentrancy": "先完成权限与余额校验，再更新内部状态，最后执行外部调用。必要时加入重入保护。",
+    "tx-origin-auth": "改用 msg.sender 并显式核验调用方角色。",
+    "unchecked-return-value": "检查外部调用返回值，失败时回滚或执行明确的补偿逻辑。",
+    "integer-overflow-underflow": "在算术操作前校验边界，保留编译器溢出检查。",
+    "unprotected-ether-withdrawal": "校验提款权限和额度，并将收款地址绑定到授权账户。",
+    "unprotected-upgrade": "为升级入口添加角色检查，并限制初始化操作只能执行一次。",
+    "uninitialized-storage": "显式初始化存储变量，确认数据位置与生命周期符合预期。",
+}
+
+
+class Review(BaseModel):
+    verdict: Literal["valid", "false_positive", "uncertain"]
+    reasoning: str
+    evidence: str
 
 
 class MergedFinding(BaseModel):
@@ -28,7 +64,11 @@ class MergedFinding(BaseModel):
     severity: Severity
     confidence: Confidence
     description: str
+    summary: str | None = None
+    impact: str | None = None
     location_ref: str
+    evidence: str | None = None
+    review: Review | None = None
     swc_id: str | None = None
     recommendation: str | None = None  # 修复建议（详情展示用）
     references: list[str] = Field(default_factory=list)  # 参考链接
@@ -77,6 +117,7 @@ def merge_findings(findings: list[Finding]) -> list[MergedFinding]:
                 if r not in references:
                     references.append(r)
 
+        summary, impact = _RULE_NOTES.get(head.vulnerability_type, (None, None))
         merged.append(
             MergedFinding(
                 title=head.title,
@@ -84,9 +125,12 @@ def merge_findings(findings: list[Finding]) -> list[MergedFinding]:
                 severity=severity,
                 confidence=confidence,
                 description=head.description,
+                summary=next((f.summary for f in group if f.summary), summary),
+                impact=next((f.impact for f in group if f.impact), impact),
                 location_ref=head.location.as_ref(),
+                evidence=next((f.location.code_snippet for f in group if f.location.code_snippet), None),
                 swc_id=head.swc_id,
-                recommendation=recommendation,
+                recommendation=recommendation or _REMEDIATION.get(head.vulnerability_type),
                 references=references,
                 confidence_label=confidence.value,
                 sources=sources,

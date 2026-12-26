@@ -1,7 +1,7 @@
 """Slither 集成。
 
 Slither 是 Trail of Bits 出品的静态分析器（Python 库 + CLI）。
-集成方式：调用 `slither <target> --json -`，拿到结构化 JSON，再解析成 Finding。
+集成方式：将结构化 JSON 与编译诊断分开接收，再解析成 Finding。
 
 为什么用 JSON 输出而不是直接 import slither 跑 detector？
     - JSON 格式跨版本稳定，slither 内部 API 会变；
@@ -16,6 +16,8 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
 from ..finding import Confidence, Finding, Severity, SourceLocation
 from ..taxonomy import normalize_slither_check
@@ -58,7 +60,6 @@ class SlitherRunner(ToolRunner):
         abs_contract = os.path.abspath(contract_path)
         workdir = os.path.dirname(abs_contract)
         filename = os.path.basename(abs_contract)
-        cmd = ["slither", filename, "--json", "-"]
 
         # 用 solc-select 认识的 SOLC_VERSION 环境变量来选编译器版本：
         # slither 调用的 `solc` 是 solc-select 的 shim，会读这个变量自动切版本。
@@ -67,50 +68,26 @@ class SlitherRunner(ToolRunner):
         if self.solc_version:
             env["SOLC_VERSION"] = self.solc_version
 
-        # slither 发现问题时返回非零退出码，这属于正常情况，不能当失败处理。
-        # 真正的失败（编译错误）体现在 JSON 的 success=false 字段里。
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=self.timeout,
-            env=env,
-            cwd=workdir,
-        )
-
-        payload = self._extract_json(proc.stdout)
-        if payload is None:
-            raise RuntimeError(
-                "无法解析 slither 输出，可能是编译失败。stderr:\n"
-                + proc.stderr[-2000:]
+        # --json - 会在一些编译异常时同时吞掉 stdout 和 stderr。
+        # 独立临时目录避免覆盖用户文件，并保留 stderr 供错误分类。
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "report.json"
+            proc = subprocess.run(
+                ["slither", filename, "--json", str(output)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                timeout=self.timeout, env=env, cwd=workdir,
             )
+            payload = json.loads(output.read_bytes()) if output.is_file() else None
 
-        if not payload.get("success", False):
-            err = payload.get("error") or proc.stderr[-2000:]
-            raise RuntimeError(f"slither 分析失败（多为 solc 版本或编译问题）：{err}")
+        # 非零退出码也可能伴随有效报告，以 JSON 中的成功标志为准。
+        if not isinstance(payload, dict) or payload.get("success") is not True:
+            error = payload.get("error") if isinstance(payload, dict) else None
+            raise RuntimeError(str(error or proc.stderr[-16000:].decode("utf-8", "replace")))
 
         detectors = (payload.get("results") or {}).get("detectors") or []
         return [self._to_finding(d) for d in detectors]
 
     # ---- 内部辅助 ----
-
-    @staticmethod
-    def _extract_json(stdout: str) -> dict | None:
-        """从 stdout 里提取 JSON 对象。slither --json - 会把 JSON 打到 stdout。"""
-        stdout = stdout.strip()
-        if not stdout:
-            return None
-        try:
-            return json.loads(stdout)
-        except json.JSONDecodeError:
-            # 保险起见：截取第一个 '{' 到最后一个 '}' 之间的内容再解析
-            start, end = stdout.find("{"), stdout.rfind("}")
-            if start != -1 and end != -1 and end > start:
-                try:
-                    return json.loads(stdout[start : end + 1])
-                except json.JSONDecodeError:
-                    return None
-            return None
 
     def _to_finding(self, det: dict) -> Finding:
         check = det.get("check", "unknown")

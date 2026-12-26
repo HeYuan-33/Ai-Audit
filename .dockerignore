@@ -1,5 +1,8 @@
 # 构建上下文里排除大文件 / 敏感文件，加快构建、缩小镜像
 .venv/
+.venv-run/
+data/accounts/
+frontend/node_modules/
 __pycache__/
 **/__pycache__/
 *.pyc

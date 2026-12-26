@@ -24,12 +24,17 @@ st.caption("确定性工具（Slither）兜底 + LLM 补充业务逻辑漏洞检
 
 with st.sidebar:
     st.header("设置")
-    api_url = st.text_input("API 地址", API_URL)
+    api_url = API_URL
+    st.caption(f"API 地址 {api_url}")
+    token = st.text_input("钱包登录令牌", type="password", help="填写钱包验签后返回的 access_token。")
     use_llm = st.checkbox("启用 LLM 增强层（补业务逻辑漏洞）", value=False)
     st.markdown("---")
     try:
         h = requests.get(f"{api_url}/health", timeout=3).json()
-        st.success(f"API 在线 · v{h.get('version', '?')}")
+        if h.get("status") == "ok":
+            st.success(f"API 在线 · v{h.get('version', '?')}")
+        else:
+            st.warning("静态工具未就绪")
     except Exception:
         st.error("API 未连接。请先启动：\n`uvicorn auditor.api:app --port 8000`")
 
@@ -58,7 +63,7 @@ source = st.text_area("合约源码", value="" if uploaded else SAMPLE, height=2
 _SEV_ICON = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🔵",
              "informational": "⚪", "optimization": "🟢"}
 
-if st.button("🔍 开始审计", type="primary"):
+if st.button("🔍 开始审计", type="primary", disabled=not token):
     if uploaded is not None:
         files = {"file": (uploaded.name, uploaded.getvalue(), "text/plain")}
         data = {"use_llm": str(use_llm).lower()}
@@ -71,7 +76,8 @@ if st.button("🔍 开始审计", type="primary"):
 
     with st.spinner("审计中…（启用 LLM 会稍慢）"):
         try:
-            resp = requests.post(f"{api_url}/audit", files=files, data=data, timeout=180)
+            resp = requests.post(f"{api_url}/audit", files=files, data=data,
+                                 headers={"Authorization": f"Bearer {token.strip()}"}, timeout=180)
         except Exception as exc:
             st.error(f"请求失败：{exc}")
             st.stop()
@@ -93,8 +99,10 @@ if st.button("🔍 开始审计", type="primary"):
     cols[2].metric("分析引擎", ", ".join(result["tools_run"]) or "—")
     cols[3].metric("LLM 参与", "是" if result["llm_used"] else "否")
 
+    for note in result.get("notes", []):
+        st.text(note)
     if not findings:
-        st.success("未发现漏洞。")
+        st.info("本次分析范围内没有警告。")
     else:
         st.subheader("漏洞列表")
         rows = [

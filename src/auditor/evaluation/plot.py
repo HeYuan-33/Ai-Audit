@@ -30,6 +30,8 @@ def plot(results: list[dict] | None = None) -> list[Path]:
     import matplotlib.pyplot as plt
 
     results = results or _load()
+    if any(r["name"] == "slither(subset)" for r in results):
+        results = [r for r in results if r["name"] != "slither"]
     names = [r["name"] for r in results]
     x = range(len(names))
     outputs: list[Path] = []
@@ -48,7 +50,7 @@ def plot(results: list[dict] | None = None) -> list[Path]:
     ax.set_xticklabels(names, rotation=15, ha="right", fontsize=9)
     ax.set_ylim(0, 1.08)
     ax.set_ylabel("Score")
-    ax.set_title("Detection Quality by Configuration (SmartBugs)")
+    ax.set_title("Detection Quality by Configuration")
     ax.legend()
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
@@ -63,9 +65,9 @@ def plot(results: list[dict] | None = None) -> list[Path]:
     for b, v in zip(bars, vals):
         ax2.text(b.get_x() + b.get_width() / 2, v, f"{v:.2f}",
                  ha="center", va="bottom", fontsize=9)
-    ax2.set_xticklabels(names, rotation=15, ha="right", fontsize=9)
+    ax2.set_xticks(list(x), names, rotation=15, ha="right", fontsize=9)
     ax2.set_ylabel("False Positives / Contract")
-    ax2.set_title("False Positive Rate by Configuration (lower = better)")
+    ax2.set_title("False Positives per Contract (lower = better)")
     ax2.grid(axis="y", alpha=0.3)
     fig2.tight_layout()
     p2 = RESULTS_DIR / "fp_rate.png"

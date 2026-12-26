@@ -7,6 +7,7 @@ rich>=13.7                  # CLI 彩色表格输出
 # ===== 深度智能分析 =====
 openai>=1.0                 # OpenAI 兼容客户端（接 DeepSeek）
 chromadb>=0.5              # 向量库做 RAG（自带 MiniLM 嵌入）
+tokenizers>=0.13.2,<1.0   # Chroma 默认嵌入依赖 tokenizers 0.x API
 python-dotenv>=1.0        # 读取 .env 里的密钥
 
 # ===== 基准评测 =====
@@ -17,6 +18,7 @@ fastapi>=0.110            # /audit API
 uvicorn[standard]>=0.29   # ASGI 服务器
 python-multipart>=0.0.9   # 处理文件上传
 slowapi>=0.1.9           # API 限流
+eth-account>=0.13.0      # EVM 钱包签名验签
 streamlit>=1.33          # 前端
 requests>=2.31           # 前端调用 API
 
