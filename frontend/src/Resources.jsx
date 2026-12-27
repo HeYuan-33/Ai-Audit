@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { knowledge } from "./findingText";
 import { Icon } from "./ui";
-import { metrics, percent, stats, byProject } from "./workspace";
-import historical from "./historicalMetrics.json";
+import { stats, byProject } from "./workspace";
 import { API_URL } from "./records";
 
 export function Library() {
@@ -19,50 +18,6 @@ export function Library() {
       <h3>防护建议</h3><p>{k.recommendation}</p><small>相关规则 · {k.keys.split(" ").join("、")}</small>
     </details>)}</div>
     {!rows.length && <p className="empty">没有匹配的规则，试试其他关键词。</p>}
-  </>;
-}
-
-const modes = {"slither":"静态全量", "slither(subset)":"静态子集", "slither+llm":"静态 + 模型", "slither+llm+rag":"静态 + 模型 + 知识库"};
-const measures = {precision:"精确率", recall:"召回率", f1:"F1", fdr:"误报占比", complete:"完成率"};
-const historicalRows = metrics(historical).reverse();
-export function Evaluation() {
-  const [source, setSource] = useState(null);
-  const [error, setError] = useState("");
-  const [metric, setMetric] = useState("f1");
-  const rows = source?.rows || historicalRows;
-  async function load(e) {
-    const file = e.target.files[0];
-    e.target.value = "";
-    if (!file) return;
-    try {
-      if (file.size > 1000000) throw new Error();
-      const rows = metrics(JSON.parse(await file.text()));
-      setSource({name:file.name, rows});
-      setError("");
-    } catch { setError("未能读取文件。请使用项目输出的 metrics.json，最多 30 组、1 MB。"); }
-  }
-  return <>
-    <section className="card">
-      <header><h2><Icon name="evaluation"/>{source ? source.name : "历史实验 · metrics.json"}</h2>
-        <div className="row">{source && <button className="link" onClick={()=>{setSource(null);setError("");}}>恢复历史数据</button>}
-          <label className="outline import-metrics"><Icon name="upload"/>导入实验汇总<input type="file" accept=".json" onChange={load}/></label>
-        </div>
-      </header>
-      <p className="footnote">{source ? "仅在本页读取导入数据，不上传或写入账户。" : "来源为仓库 eval_results/metrics.json 的历史快照，非本次运行结果。未记录完整配对清单，各组样本范围可能不同。"}</p>
-      {error && <p role="alert" className="error">{error}</p>}
-      <div className="segments">{Object.entries(measures).map(([id,label]) => <button key={id} aria-pressed={metric===id} onClick={()=>setMetric(id)}>{label}</button>)}</div>
-      {rows.map((r,i) => <div className="meter-line experiment" key={i}>
-        <span>{Object.hasOwn(modes,r.name) ? modes[r.name] : r.name}</span><div><i style={{width:100*(r[metric]||0)+"%"}}/></div><b>{percent(r[metric])}</b>
-      </div>)}
-    </section>
-    <section className="card"><h2>分组明细</h2>
-      <div className="result-table"><table><thead><tr>{["分组","完成 / 总数","TP","FP","FN",...Object.values(measures),"平均耗时"].map(label=><th key={label}>{label}</th>)}</tr></thead>
-        <tbody>{rows.map((r,i) => <tr key={i}><td>{r.name}</td><td>{r.analyzed} / {r.analyzed+r.failed}</td><td>{r.tp}</td><td>{r.fp}</td><td>{r.fn}</td>
-          {Object.keys(measures).map(key => <td key={key}>{key==="f1" ? r.f1?.toFixed(4) ?? "—" : percent(r[key])}</td>)}
-          <td>{r.duration == null ? "—" : r.duration.toFixed(2)+" 秒"}</td></tr>)}</tbody>
-      </table></div>
-      <p className="footnote">精确率 = TP / (TP + FP)，召回率 = TP / (TP + FN)，误报占比 = FP / (TP + FP)。平均耗时按汇总秒数除以完成样本数计算。分母为零时显示「—」。</p>
-    </section>
   </>;
 }
 

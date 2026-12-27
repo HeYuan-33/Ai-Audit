@@ -6,7 +6,7 @@ const paths = {
   issues: "M12 3 2 20h20L12 3Zm0 6v5m0 3v.1",
   repairs: "M14 5a6 6 0 0 0-1 6L3 20l2 2 10-9a6 6 0 0 0 7-7l-4 4-3-3 4-4a6 6 0 0 0-5 2z",
   library: "M3 4h4v16H3zM8 4h4v16H8zM14 5l4-1 4 15-4 1z",
-  evaluation: "M3 3v18h18M7 17v-5m5 5V6m5 11V9",
+  statistics: "M3 3v18h18M7 17v-5m5 5V6m5 11V9",
   profile: "M16 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0ZM4 21v-2a6 6 0 0 1 6-5h4a6 6 0 0 1 6 5v2z",
   settings: "M12 2l9 5v10l-9 5-9-5V7zM16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0Z",
   scan: "M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M3 12h18M8 8h8M8 16h5",

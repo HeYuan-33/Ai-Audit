@@ -56,16 +56,3 @@ export function trend(records, days, now = new Date()) {
     return {label:(day.getMonth()+1) + "/" + day.getDate(), count:counts.get(dayKey(day)) || 0};
   });
 }
-
-export function metrics(rows) {
-  if (!Array.isArray(rows) || !rows.length || rows.length > 30) throw new Error("格式错误");
-  return rows.map(row => {
-    const {name, tp, fp, fn, analyzed, failed, seconds} = row;
-    if (typeof name !== "string" || !name.trim() || name.length > 100 ||
-      ![tp, fp, fn, analyzed, failed].every(v => Number.isSafeInteger(v) && v >= 0) ||
-      !Number.isFinite(seconds) || seconds < 0) throw new Error("指标无效");
-    return {name, tp, fp, fn, analyzed, failed, precision:ratio(tp, tp+fp), recall:ratio(tp, tp+fn),
-      f1:ratio(2*tp, 2*tp+fp+fn), fdr:ratio(fp, tp+fp), complete:ratio(analyzed, analyzed+failed),
-      duration:ratio(seconds, analyzed)};
-  });
-}

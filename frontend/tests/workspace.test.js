@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeStates, activityFor, byProject, metrics, stats, trend } from "../src/workspace.js";
+import { activeStates, activityFor, byProject, stats, trend } from "../src/workspace.js";
 import { filterWarnings } from "../src/warnings.js";
 import { confirmedCount, exportContent } from "../src/confirmedReport.js";
 
@@ -42,15 +42,4 @@ test("最终报告带项目与版本，不携带内部备注",()=>{
   assert.match(md,/项目甲/);
   assert.equal(JSON.parse(json).version,"v2");
   assert.doesNotMatch(md+json,/内部说明/);
-});
-
-test("实验指标由计数重算，缺少分母不显示虚假百分比",()=>{
-  const row={name:"demo",analyzed:2,failed:2,tp:2,fp:2,fn:0,seconds:6};
-  const [a,b]=metrics([row,{...row,tp:0,fp:0}]);
-  assert.equal(a.f1,2/3);
-  assert.equal(a.fdr,0.5);
-  assert.equal(a.duration,3);
-  assert.equal(b.precision,null);
-  assert.throws(()=>metrics([{...row,fp:-1}]));
-  assert.throws(()=>metrics([]));
 });

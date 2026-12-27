@@ -7,7 +7,8 @@ import { discoverWallets } from "./wallet";
 import { download } from "./confirmedReport";
 import { activityFor } from "./workspace";
 import { Overview, Projects } from "./Overview";
-import { Evaluation, Library, Profile, Settings } from "./Resources";
+import { Library, Profile, Settings } from "./Resources";
+import { AuditStats } from "./AuditStats.jsx";
 import Editor from "./Editor";
 import Coverage from "./Coverage.jsx";
 import { Icon, Modal, Tool } from "./ui";
@@ -17,7 +18,7 @@ import "./Workspace.css";
 const navigation = [
   ["工作空间",["overview","scan","projects","history"]],
   ["漏洞管理",["issues","review","repairs","compare"]],
-  ["智能辅助",["library","evaluation"]],
+  ["智能辅助",["library","statistics"]],
   ["系统管理",["profile","settings","book"]],
 ];
 
@@ -34,7 +35,7 @@ const pages = {
   issues: ["漏洞中心","漏洞中心","跨报告查看全部警告，按项目、风险等级、类型和复核状态筛选。"],
   repairs: ["修复跟踪","修复跟踪","跟踪已确认、修复中、待验证和已修复的条目。展开条目可添加备注和查看变更时间。"],
   library: ["漏洞知识库","漏洞知识库","查询常见规则的含义与防护建议。具体结论以报告证据和人工复核为准。"],
-  evaluation: ["实验评估","实验评估","查看各组实验指标或导入本地评测汇总。请使用相同样本和标注范围进行比较。"],
+  statistics: ["审计统计","审计统计","按项目和报告日期查看待处理风险与修复进度，导出本次筛选的汇总表。"],
   profile: ["个人中心","个人中心","查看钱包会话和个人审计记录。"],
   settings: ["系统设置","系统设置","管理外观、启动页面和审计默认选项。"],
   scan: ["合约审计", "智能合约审计", "提交 Solidity 合约，结合静态分析与 AI 复核，生成分级审计报告。"],
@@ -49,7 +50,7 @@ const guide = [
   ["如何开始第一次审计？", "选择浏览器钱包并授权账户，核对登录消息后点击「打开钱包签名」。没有弹窗时，打开浏览器右上角的钱包扩展查看待处理请求。首次登录自动注册。也可以先打开示例报告，直接体验复核与对比。"],
   ["如何管理项目和版本？", "在项目管理中点击设置归属，输入项目名与版本。将不同文件归到相同名称下，可以选择历史版本与最新报告对比。设置前请确认文件确属同一项目。"],
   ["如何跟踪修复？", "复核后将问题标为已确认，在修复跟踪中更新为修复中、待验证或已修复。展开条目，在处理记录中添加说明。状态由人工选择，系统不会自动认定修复成功。"],
-  ["实验评估的数据来自哪里？", "默认展示项目历史汇总。选择导入实验汇总可读取本地 metrics.json，切换页面后恢复默认数据。"],
+  ["如何查看项目修复进度？", "打开「审计统计」，选择项目和时间范围。默认使用每个项目下同名合约在所选期间的最新报告。可切换到全部报告，点击合约名核对明细，或导出项目汇总表。"],
   ["支持哪些输入方式？", "可以直接粘贴源码，也可以把 .sol 或 .zip 文件拖入编辑器。单文件限 1 MB，ZIP 限 21 MB，最多包含 25 个合约，解压后源码合计限 20 MB。源码请使用 UTF-8 编码。"],
   ["如何选择审计模式？", "标准审计使用本地静态分析工具。深度审计会将源码与静态警告发送到配置的模型服务。模型不可用时仍保留静态结果，实际使用情况见报告的文件覆盖明细。"],
   ["如何保存审计记录？", "默认将报告、证据片段和复核状态保存到服务端数据库。连接同一服务并用原钱包登录即可恢复。关闭自动保存后，新报告仅本次会话可见。旧版浏览器记录可在报告详情页手动保存到账户。"],
@@ -493,7 +494,7 @@ export default function App() {
         {page === "projects" && <Projects records={reports} open={open} go={go}
           compare={(a,b)=>go("compare",b.id,a.id)} assign={(r,change)=>changeHistory(r,"project",change)}/>}
         {page === "library" && <Library/>}
-        {page === "evaluation" && <Evaluation/>}
+        {page === "statistics" && <AuditStats records={reports} open={open} go={go}/>}
         {page === "profile" && <Profile auth={auth} records={reports} connect={connectWallet} connecting={connecting} logout={logout} go={go}/>}
         {page === "settings" && <Settings {...{dark,setDark,preferences}} update={updatePreference} environment={<Environment health={health}/>}/>}
         {page === "scan" && <>
